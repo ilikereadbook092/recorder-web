@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="description" content="Ghi âm và quay màn hình trực tiếp trên trình duyệt — nhẹ, định dạng MP4/WebM quen thuộc, tối ưu dung lượng.">
+  <title>Ghi âm & Quay màn hình — Recorder Web</title>
+
+  <!-- PWA: thêm vào màn hình chính như app thật -->
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+  <link rel="apple-touch-icon" href="assets/icon.svg">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Recorder">
+
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="container">
+
+    <header class="app-header">
+      <div class="logo" aria-hidden="true">
+        <span class="logo-dot"></span>
+      </div>
+      <h1>Ghi âm &amp; Quay màn hình</h1>
+      <p class="subtitle">Lưu lại bài học Zoom ngay trên trình duyệt — nhẹ, dễ dùng, file quen thuộc</p>
+    </header>
+
+    <!-- Cảnh báo hỗ trợ trình duyệt -->
+    <div class="banner" id="supportBanner" hidden role="alert"></div>
+
+    <!-- Khu vực xem trước -->
+    <section class="card preview-card" aria-label="Xem trước">
+      <div class="preview-wrap">
+        <video id="preview" autoplay muted playsinline hidden></video>
+        <div class="preview-placeholder" id="previewPlaceholder">
+          <span class="placeholder-icon">🖥️</span>
+          <p>Bấm <strong>Quay màn hình</strong> để bắt đầu.<br>Màn hình đang ghi sẽ hiện ở đây.</p>
+        </div>
+
+        <!-- Đồng hồ + chấm đỏ khi đang ghi -->
+        <div class="rec-badge" id="recIndicator" hidden>
+          <span class="rec-dot" aria-hidden="true"></span>
+          <span class="rec-label">ĐANG GHI</span>
+          <span class="rec-timer" id="timerText">00:00</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Cài đặt -->
+    <section class="card settings-card" aria-label="Cài đặt">
+      <div class="setting-row">
+        <label for="qualitySelect" class="setting-label">Chất lượng / dung lượng</label>
+        <select id="qualitySelect" class="select">
+          <option value="low">🪶 Nhẹ nhất (đủ dùng cho học tập)</option>
+          <option value="medium" selected>⚖️ Cân bằng (khuyên dùng)</option>
+          <option value="high">✨ Nét cao (tốn dung lượng hơn)</option>
+        </select>
+      </div>
+
+      <div class="setting-row setting-inline">
+        <label class="checkbox">
+          <input type="checkbox" id="micCheck" checked>
+          <span>Ghi thêm tiếng micro (giọng của bạn)</span>
+        </label>
+      </div>
+
+      <p class="hint" id="qualityHint"></p>
+    </section>
+
+    <!-- Điều khiển -->
+    <section class="controls" aria-label="Điều khiển ghi">
+      <button id="btnScreen" class="btn btn-primary" type="button">
+        <span class="btn-icon">🖥️</span> Quay màn hình
+      </button>
+      <button id="btnAudio" class="btn btn-secondary" type="button">
+        <span class="btn-icon">🎙️</span> Chỉ ghi âm
+      </button>
+      <button id="btnPause" class="btn btn-warning" type="button" hidden>⏸️ Tạm dừng</button>
+      <button id="btnStop" class="btn btn-danger" type="button" hidden>⏹️ Dừng &amp; Lưu</button>
+    </section>
+
+    <!-- Kết quả -->
+    <section class="card result-card" id="resultSection" hidden aria-label="Kết quả">
+      <h2 class="result-title">✅ Bản ghi sẵn sàng</h2>
+
+      <video id="resultVideo" class="result-media" controls playsinline hidden></video>
+      <audio id="resultAudio" class="result-media" controls hidden></audio>
+
+      <p class="result-info" id="resultInfo"></p>
+
+      <div class="result-actions">
+        <a id="downloadBtn" class="btn btn-download" download>⬇️ Tải xuống</a>
+        <button id="btnReset" class="btn btn-ghost" type="button">🔄 Ghi bản mới</button>
+      </div>
+    </section>
+
+    <footer class="app-footer">
+      <p class="format-info" id="formatInfo"></p>
+      <details class="notes">
+        <summary>Lưu ý quan trọng</summary>
+        <ul>
+          <li>Web app cần chạy qua <b>HTTPS</b> hoặc <b>localhost</b> mới được phép dùng micro/màn hình.</li>
+          <li><b>Android (Chrome)</b> và máy tính: quay được màn hình, kể cả khi đang dùng app Zoom.</li>
+          <li><b>iPhone/iPad (Safari)</b>: chưa hỗ trợ quay màn hình qua web — chỉ dùng được chế độ <b>ghi âm</b>.</li>
+          <li>Khi quay, nếu trình duyệt hỏi chia sẻ "Màn hình" hay "Tab", hãy chọn đúng nội dung cần ghi.</li>
+          <li>File xuất ra là <b>MP4 (H.264 + AAC)</b> nếu trình duyệt hỗ trợ, ngược lại sẽ là <b>WebM</b> — cả hai đều mở được trên mọi thiết bị.</li>
+        </ul>
+      </details>
+    </footer>
+
+  </div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>
