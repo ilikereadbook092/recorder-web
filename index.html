@@ -36,9 +36,16 @@
     <section class="card preview-card" aria-label="Xem trước">
       <div class="preview-wrap">
         <video id="preview" autoplay muted playsinline hidden></video>
+        <canvas id="previewCanvas" hidden></canvas>
         <div class="preview-placeholder" id="previewPlaceholder">
           <span class="placeholder-icon">🖥️</span>
           <p>Bấm <strong>Quay màn hình</strong> để bắt đầu.<br>Màn hình đang ghi sẽ hiện ở đây.</p>
+        </div>
+
+        <!-- Nguồn video ẩn: màn hình + camera, dùng để vẽ lên canvas khi bật "camera nhỏ" -->
+        <div class="video-sources" aria-hidden="true">
+          <video id="srcScreenVideo" muted playsinline></video>
+          <video id="srcCamVideo" muted playsinline></video>
         </div>
 
         <!-- Đồng hồ + chấm đỏ khi đang ghi -->
@@ -66,6 +73,14 @@
           <input type="checkbox" id="micCheck" checked>
           <span>Ghi thêm tiếng micro (giọng của bạn)</span>
         </label>
+      </div>
+
+      <div class="setting-row setting-inline">
+        <label class="checkbox">
+          <input type="checkbox" id="camCheck">
+          <span>Chèn camera nhỏ (hình tự quay) ở góc video</span>
+        </label>
+        <p class="hint">Chỉ áp dụng khi quay màn hình — camera trước hiện dạng tròn, lật gương như soi gương.</p>
       </div>
 
       <p class="hint" id="qualityHint"></p>
@@ -108,6 +123,7 @@
           <li><b>iPhone/iPad (Safari)</b>: chưa hỗ trợ quay màn hình qua web — chỉ dùng được chế độ <b>ghi âm</b>.</li>
           <li>Khi quay, nếu trình duyệt hỏi chia sẻ "Màn hình" hay "Tab", hãy chọn đúng nội dung cần ghi.</li>
           <li>File xuất ra là <b>MP4 (H.264 + AAC)</b> nếu trình duyệt hỗ trợ, ngược lại sẽ là <b>WebM</b> — cả hai đều mở được trên mọi thiết bị.</li>
+          <li>Khi bật <b>camera nhỏ</b>, trình duyệt sẽ hỏi quyền <b>camera</b> — chọn "Cho phép" để hình tự quay hiện ở góc video.</li>
         </ul>
       </details>
     </footer>
