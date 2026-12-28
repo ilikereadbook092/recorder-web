@@ -7,6 +7,7 @@
 | Tính năng | Mô tả |
 |---|---|
 | 🖥️ **Quay màn hình** | Ghi lại toàn bộ màn hình (kể cả khi đang dùng app Zoom trên Android), kèm tùy chọn tiếng micro |
+| 📷 **Camera nhỏ (hình tự quay)** | Bật tùy chọn → chèn khung tròn camera trước (lật gương) vào góc video, **có luôn trong file tải về** |
 | 🎙️ **Chỉ ghi âm** | Thu tiếng micro, gọn nhẹ, hợp để nghe lại bài giảng |
 | ⏸️ **Tạm dừng / Tiếp tục** | Tạm nghỉ giữa chừng mà không mất đoạn đã ghi |
 | 🪶 **3 mức chất lượng** | Chọn giữa dung lượng siêu nhẹ ↔ nét cao, có ước lượng MB/phút ngay trên giao diện |
@@ -89,7 +90,6 @@ zoom-recorder-web/
 ## ➕ Gợi ý nâng cấp (nếu cần sau này)
 
 - **Xuất MP3**: dùng `lamejs` (WASM/JS) để chuyển audio → MP3.
-- **Chèn camera nhỏ (hình tự quay)**: cộng luồng `getUserMedia({video:true})` vào góc màn hình.
 - **Hẹn giờ / ghi theo lịch**: dùng Page Visibility + Notification.
 - **PWA**: thêm manifest + service worker để "cài" như app thật, mở ngoại tuyến giao diện.
 
