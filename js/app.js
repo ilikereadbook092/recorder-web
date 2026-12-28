@@ -54,6 +54,11 @@ const state = {
   timerId: null,
   lastBlob: null,
   lastUrl: null,
+  // Camera nhỏ (hình tự quay) ghép vào góc video
+  cameraStream: null,      // luồng camera trước
+  canvasStream: null,      // luồng video lấy từ canvas ghép
+  compositeFrameId: null,  // id vòng vẽ canvas
+  overlayActive: false,    // đang ghi kèm hình tự quay
 };
 
 /* ---------- Tra cứu phần tử DOM ---------- */
@@ -78,6 +83,10 @@ const els = {
   resultInfo: $('resultInfo'),
   downloadBtn: $('downloadBtn'),
   formatInfo: $('formatInfo'),
+  camCheck: $('camCheck'),
+  previewCanvas: $('previewCanvas'),
+  srcScreenVideo: $('srcScreenVideo'),
+  srcCamVideo: $('srcCamVideo'),
 };
 
 /* ============================================================
@@ -127,8 +136,23 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-/** Dừng toàn bộ track (giải phóng micro/màn hình). */
+/** Dừng toàn bộ track + dọn phần ghép camera (giải phóng micro/màn hình/camera). */
 function stopAllTracks() {
+  if (state.compositeFrameId) {
+    cancelAnimationFrame(state.compositeFrameId);
+    state.compositeFrameId = null;
+  }
+  if (state.cameraStream) {
+    state.cameraStream.getTracks().forEach((t) => t.stop());
+    state.cameraStream = null;
+  }
+  if (state.canvasStream) {
+    state.canvasStream.getTracks().forEach((t) => t.stop());
+    state.canvasStream = null;
+  }
+  els.srcScreenVideo.srcObject = null;
+  els.srcCamVideo.srcObject = null;
+  state.overlayActive = false;
   if (state.stream) {
     state.stream.getTracks().forEach((t) => t.stop());
     state.stream = null;
@@ -148,10 +172,13 @@ function setRecordingUI(recording) {
   els.recIndicator.hidden = !recording;
   els.qualitySelect.disabled = recording;
   els.micCheck.disabled = recording;
+  els.camCheck.disabled = recording;
   if (!recording) {
     els.btnPause.textContent = '⏸️ Tạm dừng';
     els.previewPlaceholder.hidden = false;
     els.preview.hidden = true;
+    els.previewCanvas.hidden = true;
+    state.overlayActive = false;
   }
 }
 
@@ -249,6 +276,137 @@ async function getAudioStream() {
 }
 
 /* ============================================================
+   Camera nhỏ (hình tự quay) — ghép vào góc video
+   Cách làm: vẽ màn hình + camera lên canvas → lấy video từ
+   canvas (canvas.captureStream) → giữ nguyên âm thanh gốc →
+   đưa luồng ghép vào MediaRecorder. File tải về có sẵn hình tự quay.
+   ============================================================ */
+
+/** Lấy luồng camera trước (hình tự quay). */
+async function getCameraStream() {
+  return navigator.mediaDevices.getUserMedia({
+    video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 640 }, frameRate: { ideal: 30 } },
+    audio: false,
+  });
+}
+
+/** Vẽ video phủ kín khung (xén vừa khung, không méo). */
+function drawVideoCover(ctx, video, x, y, w, h) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) return;
+  const scale = Math.max(w / vw, h / vh);
+  const dw = vw * scale, dh = vh * scale;
+  ctx.drawImage(video, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+}
+
+/** Vẽ bong bóng camera tròn ở góc phải dưới: lật gương + viền trắng. */
+function drawCameraBubble(ctx, video, W, H) {
+  const r = Math.max(36, Math.round(W * 0.085)); // bán kính tỉ lệ độ rộng khung
+  const margin = Math.round(W * 0.03);           // lề so với mép video
+  const cx = W - margin - r;
+  const cy = H - margin - r;
+
+  // Phần ảnh: cắt tròn + lật gương như soi gương tự quay
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.translate(cx * 2, 0);
+  ctx.scale(-1, 1);
+  drawVideoCover(ctx, video, cx - r, cy - r, r * 2, r * 2);
+  ctx.restore();
+
+  // Viền trắng mảnh cho nổi trên mọi nền
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.lineWidth = Math.max(2, Math.round(W * 0.005));
+  ctx.strokeStyle = 'rgba(255, 255, 255, .9)';
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Vẽ một khung hình gộp: màn hình phủ nền + camera nhỏ ở góc. */
+function drawCompositeFrame() {
+  const cv = els.previewCanvas;
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, W, H);
+  drawVideoCover(ctx, els.srcScreenVideo, 0, 0, W, H);
+  if (state.cameraStream && els.srcCamVideo.readyState >= 2) {
+    drawCameraBubble(ctx, els.srcCamVideo, W, H);
+  }
+}
+
+/** Chạy vòng vẽ liên tục để canvas luôn có khung hình mới. */
+function startCompositeLoop() {
+  const draw = () => {
+    drawCompositeFrame();
+    state.compositeFrameId = requestAnimationFrame(draw);
+  };
+  state.compositeFrameId = requestAnimationFrame(draw);
+}
+
+/**
+ * Ghép camera nhỏ vào luồng quay màn hình.
+ * Trả về luồng mới (video từ canvas + nguyên âm thanh gốc) để ghi.
+ * Nếu không lấy được camera → trả về luồng cũ, ghi bình thường.
+ */
+async function withCameraOverlay(stream) {
+  if (!('captureStream' in HTMLCanvasElement.prototype)) {
+    showError('Trình duyệt chưa hỗ trợ ghép camera vào video. Bản ghi sẽ không có hình tự quay.');
+    return stream;
+  }
+
+  // Kích thước canvas theo độ phân giải màn hình (chặn ≤ 1920, số chẵn để mã hóa MP4)
+  const settings = (stream.getVideoTracks()[0] && stream.getVideoTracks()[0].getSettings()) || {};
+  let W = settings.width || 1280;
+  let H = settings.height || 720;
+  if (W > 1920) { H = Math.round(H * 1920 / W); W = 1920; }
+  W -= W % 2;
+  H -= H % 2;
+
+  const cv = els.previewCanvas;
+  cv.width = W;
+  cv.height = H;
+
+  try {
+    // 1. Camera trước
+    state.cameraStream = await getCameraStream();
+    els.srcCamVideo.srcObject = state.cameraStream;
+    await els.srcCamVideo.play().catch(() => {});
+
+    // 2. Nguồn màn hình để vẽ lên canvas
+    els.srcScreenVideo.srcObject = stream;
+    await els.srcScreenVideo.play().catch(() => {});
+
+    // 3. Vẽ khung đầu tiên rồi bắt đầu vòng vẽ
+    drawCompositeFrame();
+    startCompositeLoop();
+
+    // 4. Luồng ghi mới: video từ canvas + giữ nguyên âm thanh gốc
+    state.canvasStream = cv.captureStream(30);
+    state.overlayActive = true;
+    return new MediaStream([
+      ...state.canvasStream.getVideoTracks(),
+      ...stream.getAudioTracks(),
+    ]);
+  } catch (_) {
+    // Không truy cập được camera → tắt hẳn camera (tắt đèn), ghi không có bong bóng
+    if (state.cameraStream) {
+      state.cameraStream.getTracks().forEach((t) => t.stop());
+      state.cameraStream = null;
+    }
+    els.srcCamVideo.srcObject = null;
+    els.srcScreenVideo.srcObject = null;
+    showError('Không truy cập được camera (có thể bạn đã từ chối quyền) — bản ghi sẽ không có hình tự quay.');
+    return stream;
+  }
+}
+
+/* ============================================================
    Ghi âm / Quay
    ============================================================ */
 
@@ -264,8 +422,18 @@ async function startRecording(mode) {
     // 1. Lấy luồng media
     state.stream = mode === 'screen' ? await getScreenStream() : await getAudioStream();
 
+    // 1b. Bật "camera nhỏ" khi quay màn hình → ghép hình tự quay vào góc video
+    let recordStream = state.stream;
+    if (mode === 'screen' && els.camCheck.checked) {
+      recordStream = await withCameraOverlay(state.stream);
+    }
+
     // 2. Xem trước (chỉ với có hình)
-    if (state.stream.getVideoTracks().length > 0) {
+    if (state.overlayActive) {
+      els.previewCanvas.hidden = false;
+      els.preview.hidden = true;
+      els.previewPlaceholder.hidden = true;
+    } else if (state.stream.getVideoTracks().length > 0) {
       els.preview.srcObject = state.stream;
       els.preview.hidden = false;
       els.previewPlaceholder.hidden = true;
@@ -273,8 +441,8 @@ async function startRecording(mode) {
     }
 
     // 3. Chọn MIME phù hợp với luồng thực tế
-    const hasVideo = state.stream.getVideoTracks().length > 0;
-    const hasAudio = state.stream.getAudioTracks().length > 0;
+    const hasVideo = recordStream.getVideoTracks().length > 0;
+    const hasAudio = recordStream.getAudioTracks().length > 0;
     let candidates;
     if (!hasVideo && hasAudio) candidates = AUDIO_MIME_CANDIDATES;
     else if (hasVideo && !hasAudio) candidates = VIDEO_ONLY_CANDIDATES;
@@ -293,7 +461,7 @@ async function startRecording(mode) {
     if (hasVideo) options.videoBitsPerSecond = q.video;
     if (hasAudio) options.audioBitsPerSecond = q.audio;
 
-    const rec = new MediaRecorder(state.stream, options);
+    const rec = new MediaRecorder(recordStream, options);
     state.mediaRecorder = rec;
 
     rec.ondataavailable = (e) => {
